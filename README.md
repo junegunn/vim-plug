@@ -310,8 +310,12 @@ In that case, use the `do` option to describe the task to be performed.
 
 ```vim
 Plug 'Shougo/vimproc.vim', { 'do': 'make' }
-Plug 'ycm-core/YouCompleteMe', { 'do': './install.py' }
+Plug 'ycm-core/YouCompleteMe', { 'do': 'python3 install.py' }
 ```
+
+Use a Python interpreter that meets the [YouCompleteMe installation requirements](https://github.com/ycm-core/YouCompleteMe#installation).
+If `python3` points to a different interpreter, use the full path to the supported
+interpreter in the hook.
 
 If the value starts with `:`, it will be recognized as a Vim command.
 
@@ -335,7 +339,7 @@ function! BuildYCM(info)
   " - status: 'installed', 'updated', or 'unchanged'
   " - force:  set on PlugInstall! or PlugUpdate!
   if a:info.status == 'installed' || a:info.force
-    !./install.py
+    !python3 install.py
   endif
 endfunction
 
