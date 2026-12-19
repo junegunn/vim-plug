@@ -1405,6 +1405,9 @@ endfunction
 
 function! s:job_out_cb(self, data) abort
   let self = a:self
+  if self.running && get(s:jobs, self.name, {}) isnot self
+    return
+  endif
   let data = remove(self.lines, -1) . a:data
   let lines = map(split(data, "\n", 1), 'split(v:val, "\r", 1)[-1]')
   call extend(self.lines, lines)
@@ -1419,6 +1422,9 @@ function! s:job_out_cb(self, data) abort
 endfunction
 
 function! s:job_exit_cb(self, data) abort
+  if get(s:jobs, a:self.name, {}) isnot a:self
+    return
+  endif
   let a:self.running = 0
   let a:self.error = a:data != 0
   call s:reap(a:self.name)
@@ -1476,7 +1482,7 @@ function! s:spawn(name, spec, queue, opts)
     \ 'err_mode': 'raw',
     \ 'out_mode': 'raw'
     \})
-    if job_status(jid) == 'run'
+    if job_status(jid) !=# 'fail'
       let job.jobid = jid
     else
       let job.running = 0
@@ -1490,7 +1496,7 @@ function! s:spawn(name, spec, queue, opts)
   endif
 endfunction
 
-function! s:reap(name)
+function! s:reap(name) abort
   let job = remove(s:jobs, a:name)
   if job.error
     call add(s:update.errors, a:name)
@@ -1637,7 +1643,7 @@ while 1 " Without TCO, Vim stack is bound to explode
     call s:spawn(name, spec, [extend(cmd, [spec.uri, s:trim(spec.dir)]), function('s:checkout_command'), function('s:merge_command')], { 'new': 1 })
   endif
 
-  if !s:jobs[name].running
+  if has_key(s:jobs, name) && !s:jobs[name].running
     call s:reap(name)
   endif
   if len(s:jobs) >= s:update.threads
