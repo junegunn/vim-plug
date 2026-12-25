@@ -373,3 +373,25 @@ Expect:
   - vim-easy-align: OK
   Finished. 0 error(s).
   [=]
+
+**********************************************************************
+Execute (#814 Run post-update hook only when tag or commit has changed):
+  function! RecordHook(info)
+    call add(g:hooks, a:info.name.' '.a:info.status)
+  endfunction
+
+  function! HooksOnUpdate(tag, commit)
+    let g:hooks = []
+    call plug#begin()
+    Plug 'junegunn/goyo.vim', { 'tag': a:tag, 'do': function('RecordHook') }
+    Plug 'junegunn/vim-pseudocl', { 'commit': a:commit, 'do': function('RecordHook') }
+    call plug#end()
+    silent PlugUpdate
+    q
+    return sort(g:hooks)
+  endfunction
+
+  call HooksOnUpdate('1.5.3', '4417db3')
+  AssertEqual [], HooksOnUpdate('1.5.3', '4417db3')
+  AssertEqual ['goyo.vim updated', 'vim-pseudocl updated'], HooksOnUpdate('1.*', '7f8cd78')
+  AssertEqual [], HooksOnUpdate('1.*', '7f8cd78')

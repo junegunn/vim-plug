@@ -1022,8 +1022,11 @@ function! s:regress_bar()
   call s:progress_bar(2, bar, len(bar))
 endfunction
 
-function! s:is_updated(dir)
-  return !empty(s:system_chomp(['git', 'log', '--pretty=format:%h', 'HEAD...HEAD@{1}'], a:dir))
+function! s:is_updated(name, dir)
+  " Checking out the same tag or commit again leaves no reflog entry, so for
+  " those we compare HEAD to the revision we had before the checkout
+  let prev = get(s:update.prev, a:name, 'HEAD@{1}')
+  return !empty(s:system_chomp(['git', 'log', '--pretty=format:%h', 'HEAD...'.prev], a:dir))
 endfunction
 
 function! s:do(pull, force, todo)
@@ -1038,7 +1041,7 @@ function! s:do(pull, force, todo)
     endif
     let installed = has_key(s:update.new, name)
     let updated = installed ? 0 :
-      \ (a:pull && index(s:update.errors, name) < 0 && s:is_updated(spec.dir))
+      \ (a:pull && index(s:update.errors, name) < 0 && s:is_updated(name, spec.dir))
     if a:force || installed || updated
       execute 'cd' s:esc(spec.dir)
       call append(3, '- Post-update hook for '. name .' ... ')
@@ -1207,6 +1210,7 @@ function! s:update_impl(pull, force, args) abort
     \ 'pull':    a:pull,
     \ 'force':   a:force,
     \ 'new':     {},
+    \ 'prev':    {},
     \ 'threads': (python || ruby || use_job) ? min([len(todo), threads]) : 1,
     \ 'bar':     '',
     \ 'fin':     0
@@ -1301,6 +1305,9 @@ function! s:update_finish()
       endif
       let out = ''
       let error = 0
+      if has_key(spec, 'commit') || has_key(spec, 'tag')
+        let s:update.prev[name] = s:system_chomp(['git', 'rev-parse', 'HEAD'], spec.dir)
+      endif
       if has_key(spec, 'commit')
         call s:log4(name, 'Checking out '.spec.commit)
         let [out, error] = s:checkout(spec)
@@ -1319,7 +1326,7 @@ function! s:update_finish()
         let error = s:shell_error
       endif
       if !error && filereadable(spec.dir.'/.gitmodules') &&
-            \ (s:update.force || has_key(s:update.new, name) || s:is_updated(spec.dir))
+            \ (s:update.force || has_key(s:update.new, name) || s:is_updated(name, spec.dir))
         call s:log4(name, 'Updating submodules. This may take a while.')
         let out .= s:bang('git submodule update --init --recursive'.s:submodule_opt.' 2>&1', spec.dir)
         let error = v:shell_error
