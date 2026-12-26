@@ -1118,6 +1118,15 @@ function! s:finish(pull)
   call plug#helptags()
   call plug#end()
   call setline(4, getline(4) . 'Done!')
+  " The final git merge can report an up-to-date branch even on a fresh clone.
+  if !a:pull && !empty(s:update.new)
+    for lnum in range(5, line('$'))
+      let name = s:extract_name(getline(lnum), '-', '')
+      if has_key(s:update.new, name) && index(s:update.errors, name) < 0
+        call setline(lnum, '- '.name.': Installed')
+      endif
+    endfor
+  endif
   redraw
   let msgs = []
   if !empty(s:update.errors)
