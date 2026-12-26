@@ -33,6 +33,12 @@ A minimalist Vim plugin manager.
 
 ## Installation
 
+Git must be installed and available on your editor's `PATH`.
+If Vim or Neovim reports `Not an editor command: PlugInstall`, run
+`:echo executable('git')` in the editor. If it prints `0`, install Git or
+add it to your `PATH`, then restart the editor.
+See the [full requirements](https://github.com/junegunn/vim-plug/wiki/requirements).
+
 [Download plug.vim](https://raw.githubusercontent.com/junegunn/vim-plug/master/plug.vim)
 and put it in the "autoload" directory.
 
