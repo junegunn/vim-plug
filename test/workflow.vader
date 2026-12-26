@@ -670,11 +670,11 @@ Execute (Check commands):
 
 Execute (Partial PlugInstall):
   PlugInstall vim-fnr vim-easy-align
-  AssertExpect 'vim-fnr', 1
+  AssertExpect! '- vim-fnr: Installed', 1
   q
 
   PlugInstall vim-fnr vim-easy-align 1
-  AssertExpect 'vim-fnr', 1
+  AssertExpect! '- vim-fnr: Already installed', 1
   AssertExpect 'vim-easy-align', 1
   AssertEqual g:first_rtp, split(&rtp, ',')[0]
   AssertEqual g:last_rtp, split(&rtp, ',')[-1]
