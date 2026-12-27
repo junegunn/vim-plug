@@ -373,3 +373,38 @@ Expect:
   - vim-easy-align: OK
   Finished. 0 error(s).
   [=]
+
+**********************************************************************
+Execute (#1332 PlugClean only removes unlisted siblings along plugin paths):
+  let home = tempname()
+  let keep = home.'/group/one,two/keep'
+  call mkdir(keep.'/plugin/subdir', 'p')
+  call mkdir(keep.'-old/plugin/subdir', 'p')
+  call mkdir(home.'/group/old/after', 'p')
+  call mkdir(home.'/old/after', 'p')
+
+  call plug#begin(home)
+  call plug#(keep, { 'for': [] })
+  call plug#end()
+
+  PlugClean!
+  Assert isdirectory(keep.'/plugin/subdir')
+  Assert !isdirectory(keep.'-old')
+  Assert !isdirectory(home.'/group/old')
+  Assert !isdirectory(home.'/old')
+  AssertExpect '^\~ ', 3
+  q
+  call RmRf(home)
+
+Execute (PlugClean leaves a plug home inside a configured plugin alone):
+  let outer = tempname()
+  call mkdir(outer.'/plugged/child', 'p')
+  call plug#begin(outer.'/plugged')
+  call plug#(outer, { 'for': [] })
+  call plug#end()
+
+  PlugClean!
+  AssertExpect 'Already clean', 1
+  Assert isdirectory(outer.'/plugged/child')
+  q
+  call RmRf(outer)
