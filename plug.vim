@@ -2308,10 +2308,6 @@ function! plug#shellescape(arg, ...)
   return s:shellesc_sh(a:arg)
 endfunction
 
-function! s:glob_dir(path)
-  return map(filter(s:glob(a:path, '**'), 'isdirectory(v:val)'), 's:dirpath(v:val)')
-endfunction
-
 function! s:progress_bar(line, bar, total)
   call setline(a:line, '[' . s:lpad(a:bar, a:total) . ']')
 endfunction
@@ -2487,6 +2483,46 @@ function! s:rm_rf(dir)
   endif
 endfunction
 
+" Only descend into ancestors of configured plugins. There is no need to
+" inspect the contents of a plugin or of a directory to be removed.
+function! s:clean_candidates(dirs)
+  let home = s:dirpath(g:plug_home)
+  let keep = {}
+  let parents = {}
+  for dir in a:dirs
+    if stridx(home, dir) == 0
+      return []
+    endif
+    let keep[dir] = 1
+    let parent = dir
+    while stridx(parent, home) == 0 && parent !=# home
+      let parent = s:dirpath(s:plug_fnamemodify(parent, ':h:h'))
+      let parents[parent] = 1
+    endwhile
+  endfor
+
+  let todo = []
+  let pending = [home]
+  while !empty(pending)
+    let dir = remove(pending, -1)
+    for child in s:glob(escape(dir, ','), '*')
+      if !isdirectory(child)
+        continue
+      endif
+      let path = s:dirpath(child)
+      if stridx(path, dir) != 0 || has_key(keep, path)
+        continue
+      endif
+      if has_key(parents, path)
+        call add(pending, path)
+      else
+        call add(todo, path)
+      endif
+    endfor
+  endwhile
+  return sort(todo)
+endfunction
+
 function! s:clean(force)
   call s:prepare()
   call append(0, 'Searching for invalid plugins in '.g:plug_home)
@@ -2513,28 +2549,13 @@ function! s:clean(force)
     redraw
   endfor
 
-  let allowed = {}
-  for dir in dirs
-    let allowed[s:dirpath(s:plug_fnamemodify(dir, ':h:h'))] = 1
-    let allowed[dir] = 1
-    for child in s:glob_dir(dir)
-      let allowed[child] = 1
-    endfor
+  let todo = s:clean_candidates(dirs)
+  for f in todo
+    call append(line('$'), '- ' . f)
+    if has_key(errs, f)
+      call append(line('$'), '    ' . errs[f])
+    endif
   endfor
-
-  let todo = []
-  let found = sort(s:glob_dir(g:plug_home))
-  while !empty(found)
-    let f = remove(found, 0)
-    if !has_key(allowed, f) && isdirectory(f)
-      call add(todo, f)
-      call append(line('$'), '- ' . f)
-      if has_key(errs, f)
-        call append(line('$'), '    ' . errs[f])
-      endif
-      let found = filter(found, 'stridx(v:val, f) != 0')
-    end
-  endwhile
 
   4
   redraw
