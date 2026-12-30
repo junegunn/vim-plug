@@ -115,7 +115,21 @@ function! s:git_origin_url(dir) abort
   if empty(gitdir) || !filereadable(config)
     return ''
   endif
-  return matchstr(join(readfile(config)), '\[remote "origin"\].\{-}url\s*=\s*\zs\S*\ze')
+  let origin = 0
+  for line in readfile(config)
+    if line =~# '^\s*\['
+      let origin = line =~# '^\s*\[remote "origin"\]'
+    elseif origin && line =~# '^\s*url\s*='
+      " A file URL can contain spaces. Only ask Git to parse quoting or comments.
+      let url = matchstr(line, '=\s*\zs.*')
+      if url =~# '["#;]'
+        let urls = s:system_chomp(['git', 'config', '-f', config, '--get-all', 'remote.origin.url'])
+        return get(s:lines(urls), 0, '')
+      endif
+      return substitute(url, '\s\+$', '', '')
+    endif
+  endfor
+  return ''
 endfunction
 
 function! s:git_revision(dir) abort

@@ -271,6 +271,24 @@ Execute (#236: Plugin removed from &rtp when .vimrc is reloaded):
   Assert &rtp =~ '/vim-easy-align', 'Plugin should still be in &rtp'
 
 **********************************************************************
+Execute (PlugClean keeps plugins installed from file URLs with spaces):
+  for suffix in [' with spaces', ' with # in the name']
+    let origin = tempname().suffix
+    call system('git clone -q --bare "$PLUG_FIXTURES/xxx" '.shellescape(origin))
+    AssertEqual 0, v:shell_error
+
+    call plug#begin(tempname())
+    Plug 'file://'.origin, { 'as': 'spaced' }
+    call plug#end()
+    PlugInstall --sync
+    let dir = g:plugs.spaced.dir
+    Assert isdirectory(dir.'.git'), 'PlugInstall failed for '.origin
+    PlugClean!
+    Assert isdirectory(dir.'.git'), 'PlugClean removed the plugin from '.origin
+    q
+  endfor
+
+**********************************************************************
 Execute (#350: Ruby installer failed to unshallow tagged plugin on update):
   call plug#begin('/tmp/vim-plug-test/plugged')
   call plug#end()
