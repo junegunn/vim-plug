@@ -728,7 +728,7 @@ function! s:parse_options(arg)
     endif
     let opts.tag = a:arg
   elseif type == s:TYPE.dict
-    for opt in ['branch', 'tag', 'commit', 'rtp', 'dir', 'as']
+    for opt in ['branch', 'commit', 'rtp', 'dir', 'as']
       if has_key(a:arg, opt)
       \ && (type(a:arg[opt]) != s:TYPE.string || empty(a:arg[opt]))
         throw printf(opt_errfmt, opt, 'string')
@@ -741,11 +741,13 @@ function! s:parse_options(arg)
         throw printf(opt_errfmt, opt, 'string or list')
       endif
     endfor
-    if has_key(a:arg, 'do')
-      \ && type(a:arg.do) != s:TYPE.funcref
-      \ && (type(a:arg.do) != s:TYPE.string || empty(a:arg.do))
-        throw printf(opt_errfmt, 'do', 'string or funcref')
-    endif
+    for opt in ['tag', 'do']
+      if has_key(a:arg, opt)
+      \ && type(a:arg[opt]) != s:TYPE.funcref
+      \ && (type(a:arg[opt]) != s:TYPE.string || empty(a:arg[opt]))
+        throw printf(opt_errfmt, opt, 'string or funcref')
+      endif
+    endfor
     call extend(opts, a:arg)
     if has_key(opts, 'dir')
       let opts.dir = s:dirpath(s:plug_expand(opts.dir))
@@ -1107,6 +1109,53 @@ function! s:checkout(spec)
   return [output, error]
 endfunction
 
+function! s:has_tag_filter(spec)
+  return type(get(a:spec, 'tag', '')) == s:TYPE.funcref
+endfunction
+
+function! s:matching_tag(spec, args)
+  let output = s:system(['git', 'tag', '--list', '--no-column', '--format=%(refname)',
+  \ '--sort=-version:refname'] + a:args, a:spec.dir)
+  if s:shell_error
+    return ['', 'Could not list tags. '.s:lastline(output)]
+  endif
+  try
+    for ref in s:lines(substitute(output, '^\%uFEFF', '', ''))
+      let tag = strpart(ref, len('refs/tags/'))
+      if call(a:spec.tag, [tag])
+        return [tag, '']
+      endif
+    endfor
+  catch
+    return ['', 'Tag filter failed: '.v:exception]
+  endtry
+  return ['', 'No tag matched the filter.']
+endfunction
+
+function! s:checkout_tag(name, spec)
+  if s:has_tag_filter(a:spec)
+    let [tag, error] = s:matching_tag(a:spec, [])
+    if !empty(error)
+      return [error, 1]
+    endif
+    let cmd = ['git', 'checkout', '-q', 'refs/tags/'.tag, '--']
+  else
+    let tag = a:spec.tag
+    if tag =~ '\*'
+      let tags = s:lines(s:system('git tag --list '.plug#shellescape(tag).' --sort -version:refname 2>&1', a:spec.dir))
+      if !s:shell_error && !empty(tags)
+        let tag = tags[0]
+        call s:log4(a:name, printf('Latest tag for %s -> %s', a:spec.tag, tag))
+        call append(3, '')
+      endif
+    endif
+    let cmd = 'git checkout -q '.plug#shellescape(tag).' -- 2>&1'
+  endif
+  call s:log4(a:name, 'Checking out '.tag)
+  let out = s:system(cmd, a:spec.dir)
+  return [out, s:shell_error]
+endfunction
+
 function! s:finish(pull)
   let new_frozen = len(filter(keys(s:update.new), 'g:plugs[v:val].frozen'))
   if new_frozen
@@ -1136,8 +1185,10 @@ function! s:retry()
     return
   endif
   echo
-  call s:update_impl(s:update.pull, s:update.force,
-        \ extend(copy(s:update.errors), [s:update.threads]))
+  let new = filter(copy(s:update.new),
+  \ 'index(s:update.errors, v:key) >= 0 && s:has_tag_filter(get(g:plugs, v:key, {}))')
+  call s:update_impl(s:update.pull || !empty(new), s:update.force,
+        \ extend(copy(s:update.errors), [s:update.threads]), new)
 endfunction
 
 function! s:is_managed(name)
@@ -1159,7 +1210,7 @@ function! s:check_ruby()
   return s:version_requirement(ruby_version, [1, 8, 7])
 endfunction
 
-function! s:update_impl(pull, force, args) abort
+function! s:update_impl(pull, force, args, ...) abort
   let sync = index(a:args, '--sync') >= 0 || has('vim_starting')
   let args = filter(copy(a:args), 'v:val != "--sync"')
   let threads = (len(args) > 0 && args[-1] =~ '^[1-9][0-9]*$') ?
@@ -1206,7 +1257,7 @@ function! s:update_impl(pull, force, args) abort
     \ 'errors':  [],
     \ 'pull':    a:pull,
     \ 'force':   a:force,
-    \ 'new':     {},
+    \ 'new':     a:0 ? a:1 : {},
     \ 'threads': (python || ruby || use_job) ? min([len(todo), threads]) : 1,
     \ 'bar':     '',
     \ 'fin':     0
@@ -1305,18 +1356,7 @@ function! s:update_finish()
         call s:log4(name, 'Checking out '.spec.commit)
         let [out, error] = s:checkout(spec)
       elseif has_key(spec, 'tag')
-        let tag = spec.tag
-        if tag =~ '\*'
-          let tags = s:lines(s:system('git tag --list '.plug#shellescape(tag).' --sort -version:refname 2>&1', spec.dir))
-          if !s:shell_error && !empty(tags)
-            let tag = tags[0]
-            call s:log4(name, printf('Latest tag for %s -> %s', spec.tag, tag))
-            call append(3, '')
-          endif
-        endif
-        call s:log4(name, 'Checking out '.tag)
-        let out = s:system('git checkout -q '.plug#shellescape(tag).' -- 2>&1', spec.dir)
-        let error = s:shell_error
+        let [out, error] = s:checkout_tag(name, spec)
       endif
       if !error && filereadable(spec.dir.'/.gitmodules') &&
             \ (s:update.force || has_key(s:update.new, name) || s:is_updated(spec.dir))
@@ -1579,6 +1619,13 @@ function! s:merge_command(spec)
   return ['git', 'merge', '--ff-only', 'origin/'.a:spec.branch]
 endfunction
 
+function! s:clone_options(spec)
+  if s:has_tag_filter(a:spec)
+    return ['--origin', 'origin', '--no-checkout']
+  endif
+  return has_key(a:spec, 'tag') ? [] : s:clone_opt
+endfunction
+
 function! s:tick()
   let pull = s:update.pull
   let prog = s:progress_opt(s:nvim || s:vim8)
@@ -1633,14 +1680,15 @@ while 1 " Without TCO, Vim stack is bound to explode
       let s:jobs[name] = { 'running': 0, 'lines': s:lines(error), 'error': 1 }
     endif
   else
-    let cmd = ['git', 'clone']
-    if !has_tag
-      call extend(cmd, s:clone_opt)
-    endif
+    let cmd = ['git', 'clone'] + s:clone_options(spec)
     if !empty(prog)
       call add(cmd, prog)
     endif
-    call s:spawn(name, spec, [extend(cmd, [spec.uri, s:trim(spec.dir)]), function('s:checkout_command'), function('s:merge_command')], { 'new': 1 })
+    let queue = [extend(cmd, [spec.uri, s:trim(spec.dir)])]
+    if !s:has_tag_filter(spec)
+      call extend(queue, [function('s:checkout_command'), function('s:merge_command')])
+    endif
+    call s:spawn(name, spec, queue, { 'new': 1 })
   endif
 
   if has_key(s:jobs, name) && !s:jobs[name].running
@@ -1650,6 +1698,15 @@ while 1 " Without TCO, Vim stack is bound to explode
     break
   endif
 endwhile
+endfunction
+
+function! s:worker_specs()
+  let specs = {}
+  for [name, spec] in items(s:update.todo)
+    let specs[name] = {'dir': spec.dir, 'uri': spec.uri,
+    \ 'has_tag': has_key(spec, 'tag'), 'clone_opt': s:clone_options(spec)}
+  endfor
+  return specs
 endfunction
 
 function! s:update_python()
@@ -1677,7 +1734,6 @@ G_NVIM = vim.eval("has('nvim')") == '1'
 G_PULL = vim.eval('s:update.pull') == '1'
 G_RETRIES = int(vim.eval('get(g:, "plug_retries", 2)')) + 1
 G_TIMEOUT = int(vim.eval('get(g:, "plug_timeout", 60)'))
-G_CLONE_OPT = ' '.join(vim.eval('s:clone_opt'))
 G_PROGRESS = vim.eval('s:progress_opt(1)')
 G_LOG_PROB = 1.0 / int(vim.eval('s:update.threads'))
 G_STOP = thr.Event()
@@ -1868,7 +1924,7 @@ class Plugin(object):
     self.args = args
     self.buf_q = buf_q
     self.lock = lock
-    self.tag = args.get('tag', 0)
+    self.tag = args['has_tag'] == '1'
 
   def manage(self):
     try:
@@ -1905,7 +1961,7 @@ class Plugin(object):
     self.write(Action.INSTALL, self.name, ['Installing ...'])
     callback = functools.partial(self.write, Action.INSTALL, self.name)
     cmd = 'git clone {0} {1} {2} {3} 2>&1'.format(
-          '' if self.tag else G_CLONE_OPT, G_PROGRESS, self.args['uri'],
+          ' '.join(self.args['clone_opt']), G_PROGRESS, self.args['uri'],
           esc(target))
     com = Command(cmd, None, G_TIMEOUT, callback, clean(target))
     result = com.execute(G_RETRIES)
@@ -2005,7 +2061,7 @@ def nonblock_read(fname):
 def main():
   thr.current_thread().name = 'main'
   nthreads = int(vim.eval('s:update.threads'))
-  plugs = vim.eval('s:update.todo')
+  plugs = vim.eval('s:worker_specs()')
   mac_gui = vim.eval('s:mac_gui') == '1'
 
   lock = thr.Lock()
@@ -2094,7 +2150,7 @@ function! s:update_ruby()
   iswin = VIM::evaluate('s:is_win').to_i == 1
   pull  = VIM::evaluate('s:update.pull').to_i == 1
   base  = VIM::evaluate('g:plug_home')
-  all   = VIM::evaluate('s:update.todo')
+  all   = VIM::evaluate('s:worker_specs()')
   limit = VIM::evaluate('get(g:, "plug_timeout", 60)')
   tries = VIM::evaluate('get(g:, "plug_retries", 2)') + 1
   nthr  = VIM::evaluate('s:update.threads').to_i
@@ -2214,14 +2270,13 @@ function! s:update_ruby()
     end
   } if VIM::evaluate('s:mac_gui') == 1
 
-  clone_opt = VIM::evaluate('s:clone_opt').join(' ')
   progress = VIM::evaluate('s:progress_opt(1)')
   nthr.times do
     mtx.synchronize do
       threads << Thread.new {
         while pair = take1.call
           name = pair.first
-          dir, uri, tag = pair.last.values_at *%w[dir uri tag]
+          dir, uri, has_tag, clone_opt = pair.last.values_at *%w[dir uri has_tag clone_opt]
           exists = File.directory? dir
           ok, result =
             if exists
@@ -2241,7 +2296,7 @@ function! s:update_ruby()
               else
                 if pull
                   log.call name, 'Updating ...', :update
-                  fetch_opt = (tag && File.exist?(File.join(dir, '.git/shallow'))) ? '--depth 99999999' : ''
+                  fetch_opt = (has_tag != 0 && File.exist?(File.join(dir, '.git/shallow'))) ? '--depth 99999999' : ''
                   bt.call "#{chdir} && git fetch #{fetch_opt} #{progress} 2>&1", name, :update, nil
                 else
                   [true, skip]
@@ -2250,7 +2305,7 @@ function! s:update_ruby()
             else
               d = esc dir.sub(%r{[\\/]+$}, '')
               log.call name, 'Installing ...', :install
-              bt.call "git clone #{clone_opt unless tag} #{progress} #{uri} #{d} 2>&1", name, :install, proc {
+              bt.call "git clone #{clone_opt.join(' ')} #{progress} #{uri} #{d} 2>&1", name, :install, proc {
                 FileUtils.rm_rf dir
               }
             end
@@ -2435,6 +2490,8 @@ function! s:git_validate(spec, check_branch)
                               \ a:spec.commit[:6], sha[:6]),
                       \ 'PlugUpdate required.'], "\n")
       endif
+    elseif s:has_tag_filter(a:spec)
+      let [_, err] = s:matching_tag(a:spec, ['--points-at', 'HEAD'])
     elseif has_key(a:spec, 'tag')
       let tag = s:system_chomp('git describe --exact-match --tags HEAD 2>&1', a:spec.dir)
       if a:spec.tag !=# tag && a:spec.tag !~ '\*'
@@ -2819,7 +2876,8 @@ function! s:diff()
         endif
         let diff = s:system_chomp(cmd, v.dir)
         if !empty(diff)
-          let ref = has_key(v, 'tag') ? (' (tag: '.v.tag.')') : has_key(v, 'commit') ? (' '.v.commit) : ''
+          let ref = s:has_tag_filter(v) ? ' (tag filter)' :
+          \ has_key(v, 'tag') ? (' (tag: '.v.tag.')') : has_key(v, 'commit') ? (' '.v.commit) : ''
           call append(5, extend(['', '- '.k.':'.ref], map(s:lines(diff), 's:format_git_log(v:val)')))
           let cnts[origin] += 1
         endif
