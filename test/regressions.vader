@@ -362,6 +362,31 @@ Expect:
   [=]
 
 **********************************************************************
+Execute (Preparing the plug window unmaps only buffer-local mappings):
+  Save g:plug_window, &verbosefile, &verbose
+  let g:plug_window = 'new | xnoremap <buffer> L 0'
+  nnoremap L <Nop>
+  nnoremap <cr> <Nop>
+  let trace = tempname()
+  let &verbosefile = trace
+  set verbose=1
+
+  PlugStatus
+
+  set verbose=0
+  let &verbosefile = ''
+  AssertEqual '<Nop>', maparg('L', 'n')
+  AssertEqual '<Nop>', maparg('<cr>', 'n')
+  AssertEqual '', maparg('L', 'x')
+  AssertEqual -1, match(join(readfile(trace), "\n"), 'E31: No such mapping')
+
+  nunmap L
+  nunmap <cr>
+  call delete(trace)
+  q
+  Restore
+
+**********************************************************************
 Execute (PlugStatus showed error with wildcard tag):
   call plug#begin()
   Plug 'junegunn/vim-easy-align', { 'tag': '*' }
