@@ -944,8 +944,11 @@ function! s:prepare(...)
   let s:plug_buf = winbufnr(0)
   call s:assign_name()
 
+  let has_map_info = v:version > 703 || (v:version == 703 && has('patch32'))
   for k in ['<cr>', 'L', 'o', 'X', 'd', 'dd']
-    execute 'silent! unmap <buffer>' k
+    if !has_map_info || get(maparg(k, '', 0, 1), 'buffer', 0)
+      execute 'silent! unmap <buffer>' k
+    endif
   endfor
   setlocal buftype=nofile bufhidden=wipe nobuflisted nolist noswapfile nowrap cursorline modifiable nospell
   if exists('+colorcolumn')
