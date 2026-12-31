@@ -278,6 +278,14 @@ vim.cmd('silent! colorscheme seoul256')
 | `for`                   | On-demand loading: File types                               |
 | `frozen`                | Do not remove and do not update unless explicitly specified |
 
+With Git 2.7 or newer, you can pass a function reference as the `tag` option.
+vim-plug checks tags in descending Git version order and uses the first tag
+for which the function returns true. To skip pre-release tags:
+
+```vim
+Plug 'fatih/vim-go', { 'tag': { t -> t !~# '-\%(alpha\|beta\|rc\)' } }
+```
+
 ## Global options
 
 | Flag                | Default                           | Description                                            |

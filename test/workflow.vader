@@ -61,7 +61,7 @@ Execute (Test Plug command):
   redir => out
   silent Plug 'foo/bar.vim', {'tag': ''}
   redir END
-  Assert out =~ 'Invalid argument for "tag" option of :Plug (expected: string)'
+  Assert out =~ 'Invalid argument for "tag" option of :Plug (expected: string or funcref)'
   Plug 'junegunn/goyo.vim', { 'tag': '1.5.3' } " Using tag option
   AssertEqual '1.5.3', g:plugs['goyo.vim'].tag
 
@@ -85,7 +85,7 @@ Execute (Test Plug command):
 
 Execute (Plug command with dictionary option):
   Log string(g:plugs)
-  for opt in ['branch', 'tag', 'commit', 'rtp', 'dir', 'as']
+  for opt in ['branch', 'commit', 'rtp', 'dir', 'as']
     let opts = {}
     let opts[opt] = ''
     redir => out

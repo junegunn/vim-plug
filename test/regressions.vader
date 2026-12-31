@@ -373,3 +373,59 @@ Expect:
   - vim-easy-align: OK
   Finished. 0 error(s).
   [=]
+
+**********************************************************************
+Execute (A tag predicate selects a release on install and update):
+  function! StableTag(tag)
+    return a:tag =~# '^v\d\+\.\d\+\.\d\+$'
+  endfunction
+
+  let tag_repo = tempname()
+  call mkdir(tag_repo, 'p')
+  let git = 'git -C '.shellescape(tag_repo)
+  call writefile(['" fixture'], tag_repo.'/fixture.vim')
+  call system(git.' init -q -b master && '.git.' add fixture.vim && '
+  \ .git.' commit -qm stable && '.git.' tag v1.9.0 && '
+  \ .git.' commit -qm prerelease --allow-empty && '.git.' tag v1.10.0-rc.1')
+  AssertEqual 0, v:shell_error
+
+  let repo_url = 'file://'.tag_repo
+  call plug#begin()
+  Plug repo_url, { 'as': 'filtered-tags', 'tag': function('StableTag') }
+  call plug#end()
+  Assert has_key(g:plugs, 'filtered-tags')
+  PlugInstall --sync
+  AssertEqual 'v1.9.0', GitTag('filtered-tags')
+
+  call system(git.' commit -qm next-stable --allow-empty && '.git.' tag v1.10.0 && '
+  \ .git.' commit -qm next-prerelease --allow-empty && '.git.' tag v1.11.0-rc.1')
+  AssertEqual 0, v:shell_error
+  PlugUpdate --sync
+  AssertEqual 'v1.10.0', GitTag('filtered-tags')
+  call PlugStatusSorted()
+  AssertEqual '- filtered-tags: OK', getline(1)
+  AssertEqual 'Finished. 0 error(s).', getline(2)
+
+  function! RejectTag(tag)
+    return 0
+  endfunction
+  let g:tag_filter_hook = 0
+  call plug#begin()
+  Plug repo_url, { 'as': 'unmatched-tags', 'tag': function('RejectTag'),
+  \ 'do': ':let g:tag_filter_hook += 1' }
+  call plug#end()
+  PlugInstall --sync
+  AssertExpect '^x unmatched-tags:', 1
+  AssertExpect 'No tag matched the filter.', 1
+  Assert !filereadable(g:plugs['unmatched-tags'].dir.'fixture.vim')
+  AssertEqual 0, g:tag_filter_hook
+
+  let g:plugs['unmatched-tags'].tag = function('StableTag')
+  normal R
+  AssertEqual 'v1.10.0', GitTag('unmatched-tags')
+  AssertEqual 1, g:tag_filter_hook
+
+  call delete(tag_repo, 'rf')
+  unlet g:tag_filter_hook
+  delfunction StableTag
+  delfunction RejectTag
